@@ -19,6 +19,8 @@ The fork handles uncached TLS certificate reads on an internal stack for client 
 2. Enable Home Assistant posting and **Manual Override** on the device. Enter the URL and select the certificate set if using mutual TLS. Verify that **Last seen** advances in Home Assistant.
 3. Configure GPS and the IMU, then enable **Settings → Vehicle Tracking**, submit and reboot. Tracking is off by default.
 
+Tracker beta 3 adds [optional signed remote settings](components/ha_webhooks/REMOTE.md). Copy the public key from the integration’s **Configure** page into **Vehicle Tracking → HA public key**, submit and reboot once. HA can then adjust sleep, bump sensitivity and reporting intervals or request timed recovery and maintenance modes at the next HTTPS check-in. Leave the key empty for telemetry only.
+
 See [Power / Sleep](#27-power--sleep) for retry timing, wake behavior and API endpoints. A missing GPS fix or failed delivery can keep the tracker awake and drain a parked vehicle’s battery.
 
 <p align="center">
