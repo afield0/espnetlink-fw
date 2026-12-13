@@ -7,7 +7,7 @@ This fork of [MeatPi ESPNetLink](https://github.com/meatpiHQ/espnetlink-fw) adds
 | When | Default behavior with tracking enabled |
 | --- | --- |
 | Moving | Report every 60 seconds, every 30 seconds at 15 mph, and every 15 seconds at 45 mph. Configure the speed thresholds and intervals in the web UI. |
-| Parked | After 10 quiet minutes, deliver a fresh parked fix before entering deep sleep. A timer targets a check-in every 30 minutes. |
+| Parked | After five quiet minutes, try to send a parked fix. If GPS or delivery fails, allow two extra minutes before sleeping. A timer targets a check-in every 30 minutes. |
 | Bumped | Wake on accelerometer activity (about 50 mg by default). Report when the uplink is ready and follow up with a fresh fix. |
 | Servicing | Choose **Stay awake 30 min** to keep USB administration available while parked. |
 
@@ -19,9 +19,9 @@ The fork handles uncached TLS certificate reads on an internal stack for client 
 2. Enable Home Assistant posting and **Manual Override** on the device. Enter the URL and select the certificate set if using mutual TLS. Verify that **Last seen** advances in Home Assistant.
 3. Configure GPS and the IMU, then enable **Settings → Vehicle Tracking**, submit and reboot. Tracking is off by default.
 
-Tracker beta 3 adds [optional signed remote settings](components/ha_webhooks/REMOTE.md). Copy the public key from the integration’s **Configure** page into **Vehicle Tracking → HA public key**, submit and reboot once. HA can then adjust sleep, bump sensitivity and reporting intervals or request timed recovery and maintenance modes at the next HTTPS check-in. Leave the key empty for telemetry only.
+Tracker beta 4 supports [optional signed remote settings](components/ha_webhooks/REMOTE.md). Copy the public key from the integration’s **Configure** page into **Vehicle Tracking → HA public key**, submit and reboot once. HA can then adjust sleep, bump sensitivity and reporting intervals or request timed recovery and maintenance modes at the next HTTPS check-in. Leave the key empty for telemetry only.
 
-See [Power / Sleep](#27-power--sleep) for retry timing, wake behavior and API endpoints. A missing GPS fix or failed delivery can keep the tracker awake and drain a parked vehicle’s battery.
+See [Power / Sleep](#27-power--sleep) for retry timing, wake behavior and API endpoints. Update the HA integration first to retain remote controls and receive offline GPS history.
 
 <p align="center">
   <img src="https://github.com/meatpiHQ/espnetlink-fw/assets/94690098/9cc7a7a6-045a-4f0f-9de6-a1b4978c9b16" alt="First Image" width="45%">
@@ -227,14 +227,44 @@ Reports run every 60 seconds, every 30 seconds at 15 mph and every 15 seconds
 at 45 mph. The thresholds have 2 mph of hysteresis on slowdown. The tracker
 falls back to the moving interval during sustained IMU activity without a fix.
 
-After 10 quiet minutes the tracker sends a final parked position and sleeps.
-The timer targets a 30-minute cadence including reconnect time. A bump can
-wake it earlier. With automatic sleep disabled the same parked interval runs
-while awake. Failed posts retry after 15, 30, 60, 120 and then 300 seconds.
-The existing repeated-403 pause still applies. Automatic sleep requires a
-successful parked post with a fresh location, so poor reception can keep the
-device awake indefinitely. Allow for the parked cadence in HA availability
-settings. Use Last seen to check actual arrivals.
+### Parked coverage loss
+
+With Vehicle Tracking, the webhook and automatic sleep enabled, the default
+stationary timeout is five minutes. Existing installations retain their saved
+timeout. After parking, a successful delivery with a fresh fix allows immediate
+sleep. A normal timer wake uses a five-second stationary check in place of the
+full quiet period. Normal parked reports target a 30-minute cadence.
+
+If LTE, GPS or the endpoint is unavailable, the tracker allows two extra
+minutes after parking. It then requests the same modem and GPS shutdown and
+deep sleep used after a successful report. The cutoff runs even if the modem
+never attaches or posting pauses after repeated 403 responses. If GPS remains
+unavailable, the tracker tries a status-only report 30 seconds into the wait.
+A fresh fix still triggers another attempt. A request already in progress and
+the hardware shutdown can add time.
+
+| Vehicle Tracking setting | Default | Allowed minutes |
+| --- | --- | --- |
+| Extra time for GPS or delivery | 2 min | 1–30 |
+| First offline retry | 15 min | 5–1440 |
+| Maximum offline retry | 120 min | First retry through 1440 |
+
+After a timeout the device sleeps for 15, 30, 60 and then 120 minutes on
+successive failures. The interval doubles until the configured cap. Motion,
+a bump wake or successful parked sleep resets the count. Keep bump wake enabled
+for early wake during an outage. While driving the device stays awake. Failed
+HTTP requests retry after 15, 30, 60, 120 and then 300 seconds.
+
+Sleep still requires a stationary IMU and no recent fast GPS sample. Awake
+holds, Recovery, Maintenance, an update in progress or pending tracking settings
+can defer sleep. Recovery uses a 30-second interval for every speed band.
+Check actual arrivals in HA because transport time adds to the interval.
+
+When delivery fails, the tracker keeps up to 32 UTC-stamped GPS points in
+RTC memory. It samples roughly once a minute during an outage and saves the
+latest valid fix before offline sleep. The oldest points roll off. A power
+loss or reset can discard this history. The next successful webhook uploads
+the batch separately from live GPS. See [the protocol](components/ha_webhooks/REMOTE.md).
 
 The settings group is `vehicle_tracking`. `GET /api/tracking` reports live
 state, deadlines, speed and wake cause. `POST /api/tracking/hold` holds the
