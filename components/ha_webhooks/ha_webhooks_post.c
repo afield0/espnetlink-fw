@@ -35,6 +35,7 @@
 #include "dev_status_manager.h"
 #include "gps.h"
 #include "tracking.h"
+#include "remote.h"
 #include "http_client_manager.h"
 #include "lte_upstream_pppos.h"
 #include "mdns_manager.h"
@@ -400,6 +401,7 @@ static char *build_payload(bool full, bool *sent_fix)
     if (tracking_enabled() && sent)
     {
         tracking_status(sent, false);
+        remote_report(sent);
     }
     cJSON_Delete(status);
 
@@ -546,6 +548,7 @@ static bool post_failover(const hw_config_t *c, const void *body,
             .cert_set = c->cert_set[0] != '\0' ? c->cert_set : NULL,
             .skip_common_name = url_is_raw_ip_https(urls[i]),
             .timeout_ms = HW_HTTP_TIMEOUT_MS,
+            .max_response = 385,
         };
         http_client_response_t resp = { 0 };
         esp_err_t r = http_client_manager_request(&req, &resp);
@@ -554,6 +557,8 @@ static bool post_failover(const hw_config_t *c, const void *body,
 
         if (ok)
         {
+            if (resp.status_code == 200 && strncmp(urls[i], "https://", 8) == 0)
+                remote_response(resp.data, resp.len);
             snprintf(okstatus, HW_STATUS_LEN, "ok");
             http_client_manager_free(&resp);
             return true;

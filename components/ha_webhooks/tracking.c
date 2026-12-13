@@ -1,4 +1,5 @@
 #include "tracking.h"
+#include "remote.h"
 #include "ha_webhooks.h"
 #include "imu_manager.h"
 #include "settings_manager.h"
@@ -11,6 +12,7 @@
 
 static const settings_field_t fields[] = {
     SETTINGS_BOOL("enabled", false),
+    SETTINGS_STR("remote_public_key", 130, ""),
     SETTINGS_BOOL("automatic_sleep", true),
     SETTINGS_INT("stationary_minutes", 1, 120, 10),
     SETTINGS_INT("parked_minutes", 5, 1440, 30),
@@ -71,6 +73,11 @@ static track_config_t parse(const cJSON *doc)
 static esp_err_t validate(const cJSON *doc, char *err, size_t len)
 {
     track_config_t c = parse(doc);
+    if (!remote_key_format(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc, "remote_public_key"))))
+    {
+        if (err && len) snprintf(err, len, "Use the 130-character lowercase HA public key or leave it empty.");
+        return ESP_ERR_INVALID_ARG;
+    }
     if (track_valid(&c)) return ESP_OK;
     if (err && len)
     {
@@ -83,6 +90,7 @@ static esp_err_t validate(const cJSON *doc, char *err, size_t len)
 static esp_err_t apply(const cJSON *doc)
 {
     config = parse(doc);
+    remote_init(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc, "remote_public_key")), &config);
     uint32_t causes = esp_sleep_get_wakeup_causes();
     scheduled_wake = scheduled_period == config.parked_s &&
                      (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) &&
@@ -110,7 +118,10 @@ void ha_webhooks_set_sleep_handler(ha_sleep_fn handler)
 
 bool tracking_enabled(void)
 {
-    return config.enabled;
+    portENTER_CRITICAL(&lock);
+    bool enabled = config.enabled;
+    portEXIT_CRITICAL(&lock);
+    return enabled;
 }
 
 bool tracking_fresh(const gps_fix_snapshot_t *fix)
@@ -143,11 +154,26 @@ bool tracking_tick(void)
     uint32_t motion = imu_manager_motion_sequence();
     bool active = activity == IMU_MANAGER_ACTIVE || motion != last_motion;
     last_motion = motion;
+    track_config_t updated;
+    bool hold = false;
+    bool changed = remote_update(now, &updated, &hold);
     portENTER_CRITICAL(&lock);
+    if (changed)
+    {
+        if (hold) hold_until = now + 1800;
+        if (state.band == STOPPING && updated.quiet_s != config.quiet_s)
+            state.quiet_until = now + updated.quiet_s;
+        config = updated;
+        state.parked_delivered = false;
+        state.failures = 0;
+        scheduled_wake = false;
+    }
     fresh = valid;
     speed = mph;
     bool due = track_tick(&state, &config, now, active,
                           valid, fix.rmc_ms, mph);
+    // Acknowledge a new revision (or expiry) before sleeping, even without GPS.
+    if (changed) due = true;
     bool held = now < hold_until || now < sleep_retry || activity == IMU_MANAGER_UNKNOWN;
     bool enter = sleep_request && !due && track_can_sleep(&state, &config, valid, held);
     sleeping = enter;
@@ -183,20 +209,21 @@ void tracking_status(cJSON *obj, bool diagnostics)
     unsigned now = seconds();
     portENTER_CRITICAL(&lock);
     track_policy_t s = state;
+    track_config_t snapshot = config;
     bool valid = fresh;
     double mph = speed;
     unsigned hold = hold_until;
     portEXIT_CRITICAL(&lock);
-    cJSON_AddStringToObject(obj, "tracking_state", config.enabled ? bands[s.band] : "disabled");
+    cJSON_AddStringToObject(obj, "tracking_state", snapshot.enabled ? bands[s.band] : "disabled");
     cJSON_AddStringToObject(obj, "wake_reason", causes[s.wake]);
     cJSON_AddBoolToObject(obj, "motion_detected", s.band >= MOVING);
     cJSON_AddNumberToObject(obj, "report_interval_s", s.interval);
-    cJSON_AddBoolToObject(obj, "sleep_enabled", config.enabled && config.deep_sleep);
+    cJSON_AddBoolToObject(obj, "sleep_enabled", snapshot.enabled && snapshot.deep_sleep);
     if (!diagnostics) return;
-    if (valid) cJSON_AddNumberToObject(obj, "speed", config.metric ? mph * 1.609344 : mph);
+    if (valid) cJSON_AddNumberToObject(obj, "speed", snapshot.metric ? mph * 1.609344 : mph);
     cJSON_AddStringToObject(obj, "units", config.metric ? "km/h" : "mph");
     cJSON_AddNumberToObject(obj, "hold_s", hold > now ? hold - now : 0);
     cJSON_AddNumberToObject(obj, "next_report_s", s.next_report > now ? s.next_report - now : 0);
-    if (config.enabled && config.deep_sleep && s.band < MOVING)
+    if (snapshot.enabled && snapshot.deep_sleep && s.band < MOVING)
         cJSON_AddNumberToObject(obj, "sleep_in_s", s.quiet_until > now ? s.quiet_until - now : 0);
 }
