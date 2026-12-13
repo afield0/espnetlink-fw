@@ -15,7 +15,8 @@
  * PSRAM stack is safe because every payload source is RAM:
  *   - gps           -> gps_get_fix()                (RAM snapshot)
  *   - status        -> dev_status/lte getters       (RAM)
- * and the outbound HTTP goes through http_client_manager (its own task).
+ * and HTTP runs on this same task; cert_manager moves cold PEM reads
+ * to an internal stack before the TLS handshake.
  * Stats updates are cache-only (no flash) — §2 corollary.
  */
 #include <string.h>
