@@ -174,6 +174,8 @@ bool at_probe(void)
     return false;
 }
 
+static bool at_probe_once(uint32_t window_ms);
+
 /**
  * @brief Fast AT probe with minimal retries for initial responsiveness check
  * @return true if modem responds with OK within ~600 ms, false otherwise
@@ -182,9 +184,7 @@ bool at_probe_quick(void)
 {
     for (int i = 0; i < 2; ++i)
     {
-        uart_flush_input(s_cfg.uart_port);
-        ESP_ERROR_CHECK_WITHOUT_ABORT(at_write("AT\r"));
-        if (at_expect_ok(300))
+        if (at_probe_once(300))
         {
             return true;
         }
@@ -241,9 +241,10 @@ static bool at_probe_once(uint32_t window_ms)
         return false;
     }
 
-    while (now_ms() < deadline)
+    int64_t remaining;
+    while ((remaining = deadline - now_ms()) > 0)
     {
-        int n = at_read_line(line, sizeof(line), (uint32_t)(deadline - now_ms()));
+        int n = at_read_line(line, sizeof(line), (uint32_t)remaining);
 
         if (n < 0)
         {

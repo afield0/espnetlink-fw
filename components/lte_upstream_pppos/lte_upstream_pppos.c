@@ -132,10 +132,10 @@ static void lte_save_config(const lte_upstream_pppos_config_t *cfg)
 }
 
 /* -----------------------------------------------------------------------
- * lte_inner_stop – tears down DCE / netif / event-group.
+ * teardown_session – tears down DCE / netif / event-group.
  * Does NOT touch s_supervisor_task / s_supervisor_running.
  * ----------------------------------------------------------------------- */
-void lte_inner_stop(void)
+static void teardown_session(bool rebooting)
 {
     s_enable_usb_share = false;
 
@@ -160,6 +160,21 @@ void lte_inner_stop(void)
          * this waits for as long as it takes; every holder is bounded. */
         bool locked = lte_dce_lock(UINT32_MAX);
 
+        /* Destroying the DCE alone does not close the BG95's virtual
+         * terminals. Let esp_modem stop PPP and acknowledge the CMUX
+         * disconnects while the UART and network interface still exist. */
+        if (rebooting && locked && esp_modem_get_mode(s_dce) == ESP_MODEM_MODE_CMUX)
+        {
+            esp_err_t err = esp_modem_set_mode(s_dce, ESP_MODEM_MODE_COMMAND);
+            if (err != ESP_OK)
+            {
+                ESP_LOGW(TAG, "CMUX close before reboot failed: %s", esp_err_to_name(err));
+            }
+            else
+            {
+                ESP_LOGI(TAG, "CMUX closed before reboot");
+            }
+        }
         esp_modem_destroy(s_dce);
         s_dce = NULL;
 
@@ -187,13 +202,19 @@ void lte_inner_stop(void)
     portEXIT_CRITICAL(&s_status_mux);
 }
 
+void lte_inner_stop(void)
+{
+    teardown_session(false);
+}
+
 /* -----------------------------------------------------------------------
  * lte_inner_start – sets up DCE / netif / event-group.
  * Does NOT touch s_supervisor_task / s_supervisor_running.
  * Error paths call lte_inner_stop() for clean self-rollback.
  * ----------------------------------------------------------------------- */
-esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg)
+esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg, bool *cmux_failed)
 {
+    *cmux_failed = false;
     if (s_dce || s_netif_ppp)
     {
         return ESP_ERR_INVALID_STATE;
@@ -400,6 +421,7 @@ esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg)
         err = esp_modem_set_mode(s_dce, ESP_MODEM_MODE_CMUX);
         if (err != ESP_OK)
         {
+            *cmux_failed = true;
             /* seen on every warm reset of the ESP with the modem left in
              * CMUX (bench 2026-10-12); the supervisor retries the whole
              * start, so this is a W per standard §10, not an E */
@@ -483,7 +505,8 @@ esp_err_t lte_upstream_pppos_start(const lte_upstream_pppos_config_t *cfg)
     gpio_set_direction(LED_RED_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(LED_RED_PIN, 1);
 
-    esp_err_t err = lte_inner_start(cfg);
+    bool cmux_failed;
+    esp_err_t err = lte_inner_start(cfg, &cmux_failed);
     s_start_in_progress = false;
     if (s_stop_requested)
     {
@@ -500,7 +523,7 @@ esp_err_t lte_upstream_pppos_start(const lte_upstream_pppos_config_t *cfg)
     }
 
     s_supervisor_running = true;
-    s_supervisor_task = lte_supervisor_start();
+    s_supervisor_task = lte_supervisor_start(cmux_failed);
     if (s_supervisor_task == NULL)
     {
         ESP_LOGW(TAG, "Failed to create lte_supervisor task – no auto-reconnect");
@@ -543,9 +566,10 @@ esp_err_t lte_upstream_pppos_wait_for_ip(uint32_t timeout_ms)
 #endif
 }
 
-esp_err_t lte_upstream_pppos_stop(void)
+static esp_err_t stop_lte(bool rebooting)
 {
 #if !CONFIG_PPP_SUPPORT
+    (void)rebooting;
     return ESP_ERR_NOT_SUPPORTED;
 #else
     s_stop_requested = true;
@@ -572,10 +596,20 @@ esp_err_t lte_upstream_pppos_stop(void)
         s_supervisor_task = NULL;
     }
 
-    lte_inner_stop();
+    teardown_session(rebooting);
     s_stop_requested = false;
     return ESP_OK;
 #endif
+}
+
+esp_err_t lte_upstream_pppos_stop(void)
+{
+    return stop_lte(false);
+}
+
+esp_err_t lte_upstream_pppos_stop_for_reboot(void)
+{
+    return stop_lte(true);
 }
 
 esp_err_t lte_upstream_pppos_get_status(lte_status_t *out)

@@ -21,6 +21,7 @@
 #include "dev_status_manager.h" /* backup metadata: device id */
 #include "http_server_manager.h"
 #include "log_manager.h"
+#include "lte_upstream_pppos.h"
 #include "settings_manager.h"
 
 #include "api_http_private.h"
@@ -108,6 +109,13 @@ static void reboot_task(void *arg)
 {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(1000)); /* ~1 s: let the response flush */
+    /* Keep the HTTP handler responsive while PPP shuts down. Failure must
+     * still allow a reboot to recover a stuck modem. */
+    esp_err_t err = lte_upstream_pppos_stop_for_reboot();
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED)
+    {
+        ESP_LOGW(TAG, "LTE stop before reboot: %s", esp_err_to_name(err));
+    }
     restart_tracker_restart(s_reboot_reason, s_reboot_source, s_reboot_flags);
 }
 
@@ -124,8 +132,8 @@ void api_schedule_reboot(restart_tracker_planned_reason_t reason,
     s_reboot_source = source;
     s_reboot_flags = flags;
 
-    /* internal-RAM stack (default heap): the task never returns */
-    if (xTaskCreate(reboot_task, "api_reboot", 3072, NULL, 5, NULL) != pdPASS)
+    /* Match the USB console stack for the modem teardown call chain. */
+    if (xTaskCreate(reboot_task, "api_reboot", 6144, NULL, 5, NULL) != pdPASS)
     {
         ESP_LOGE(TAG, "reboot task alloc failed; rebooting inline");
         restart_tracker_restart(reason, source, flags);

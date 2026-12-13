@@ -301,6 +301,9 @@ static void park_led(void)
 
 void app_main(void)
 {
+    /* Keep PWRKEY inactive throughout startup, including the USB DIP paths. */
+    modem_mgr_idle_power_key(LTE_PWR_KEY_PIN);
+
     /* BEFORE any component init: every cJSON allocation firmware-wide goes
      * through the PSRAM-first hooks. */
     static const cJSON_Hooks CJSON_PSRAM =
@@ -393,10 +396,6 @@ void app_main(void)
         gpio_reset_pin(LTE_STATUS_PIN);
         gpio_set_direction(LTE_STATUS_PIN, GPIO_MODE_INPUT);
         gpio_set_pull_mode(LTE_STATUS_PIN, GPIO_FLOATING);
-
-        gpio_reset_pin(LTE_PWR_KEY_PIN);
-        gpio_set_direction(LTE_PWR_KEY_PIN, GPIO_MODE_OUTPUT);
-        gpio_set_level(LTE_PWR_KEY_PIN, 0);
 
         if (gpio_get_level(LTE_STATUS_PIN) != 0)
         {

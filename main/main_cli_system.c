@@ -168,7 +168,7 @@ static int cmd_reboot(int argc, char **argv)
     /* Cleanly exit CMUX/PPP so the modem returns to AT command mode.
      * Without this, the modem stays in CMUX after ESP restart and
      * modem_mgr_init has to power-cycle it (killing LTE registration). */
-    (void)lte_upstream_pppos_stop();
+    (void)lte_upstream_pppos_stop_for_reboot();
     printf("\n\n\n");
     vTaskDelay(pdMS_TO_TICKS(1000));  // allow message to flush before reboot
     restart_tracker_restart(RESTART_TRACKER_PLANNED_REASON_USER_REQUEST,
@@ -230,7 +230,7 @@ static int factory_reset_confirmed(void)
     printf("Factory reset completed successfully.\n");
     printf("System will reboot in 3 seconds...\n");
     /* like `reboot`: leave CMUX so the modem answers AT on the next boot */
-    (void)lte_upstream_pppos_stop();
+    (void)lte_upstream_pppos_stop_for_reboot();
     vTaskDelay(pdMS_TO_TICKS(3000)); /* message delivery (WiCAN parity) */
     restart_tracker_restart(RESTART_TRACKER_PLANNED_REASON_FACTORY_RESET,
                             RESTART_TRACKER_SOURCE_CONSOLE, 0);

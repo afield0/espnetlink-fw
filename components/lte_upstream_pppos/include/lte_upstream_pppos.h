@@ -81,6 +81,9 @@ esp_err_t lte_upstream_pppos_start(const lte_upstream_pppos_config_t *cfg);
 esp_err_t lte_upstream_pppos_wait_for_ip(uint32_t timeout_ms);
 
 esp_err_t lte_upstream_pppos_stop(void);
+// Planned reboot only. Best-effort return to command mode before destroying
+// the modem session. Call from a worker task, never an HTTP or event handler.
+esp_err_t lte_upstream_pppos_stop_for_reboot(void);
 
 // Copy the latest modem status into *out. Thread-safe (spinlock-protected).
 // Returns ESP_ERR_INVALID_STATE if the monitor has not yet run.
