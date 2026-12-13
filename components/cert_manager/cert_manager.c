@@ -11,8 +11,10 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
 #include "filesystem.h"
 #include "log_manager.h"
@@ -35,6 +37,49 @@ static size_t s_count;
 static SemaphoreHandle_t s_lock;
 static StaticSemaphore_t s_lock_buf; /* internal: FreeRTOS object */
 static bool s_started;
+
+/* Cache misses are serialized by s_lock. Give the completion semaphore
+ * internal, component-lifetime storage even for a caller on a PSRAM stack. */
+static StaticSemaphore_t s_read_done_buf;
+static SemaphoreHandle_t s_read_done;
+
+typedef struct
+{
+    const char *path;
+    char *buf;
+    size_t *len;
+    esp_err_t result;
+} cm_read_t;
+
+static void read_pem_task(void *arg)
+{
+    cm_read_t *read = arg;
+    read->result = filesystem_read(read->path, read->buf, CERT_MANAGER_PEM_MAX,
+                                   read->len);
+    xSemaphoreGive(s_read_done);
+    vTaskDelete(NULL);
+}
+
+static esp_err_t read_pem(const char *path, char *buf, size_t *len)
+{
+    cm_read_t read = { .path = path, .buf = buf, .len = len };
+
+    if (esp_ptr_internal(&read))
+    {
+        return filesystem_read(path, buf, CERT_MANAGER_PEM_MAX, len);
+    }
+
+    /* LittleFS may disable the flash cache. An internal stack is needed
+     * only for this cold read; the caller retains s_lock until it finishes. */
+    if (xTaskCreate(read_pem_task, "cert_read", 4096, &read,
+                    uxTaskPriorityGet(NULL), NULL) != pdPASS)
+    {
+        return ESP_ERR_NO_MEM;
+    }
+
+    xSemaphoreTake(s_read_done, portMAX_DELAY);
+    return read.result;
+}
 
 /* ---- registry (under s_lock) --------------------------------------------------- */
 
@@ -207,6 +252,7 @@ esp_err_t cert_manager_init(void)
     if (s_lock == NULL)
     {
         s_lock = xSemaphoreCreateMutexStatic(&s_lock_buf);
+        s_read_done = xSemaphoreCreateBinaryStatic(&s_read_done_buf);
     }
 
     return ESP_OK;
@@ -270,8 +316,7 @@ esp_err_t cert_manager_get(const char *set, cert_manager_part_t part,
         set_path(path, sizeof(path), set, part);
 
         if (buf != NULL &&
-            filesystem_read(path, buf, CERT_MANAGER_PEM_MAX, &len) ==
-                ESP_OK)
+            read_pem(path, buf, &len) == ESP_OK)
         {
             buf[len] = '\0';
             entry->pem[part] = buf;
