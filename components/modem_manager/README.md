@@ -21,6 +21,16 @@ eight-minute attach, scan and CFUN sequence (2026-10-20).
 
 ## Warm restart
 
+On the v1.60 board, GPIO13 drives PWRKEY through Q5. A high MCU output
+asserts the key. Early boot, modem initialization and sleep preparation
+preload the output low and select a pull-down. Avoid `gpio_reset_pin()`
+on this output because it enables a pull-up.
+
+For planned web and console reboots, the LTE stack requests command mode
+before it destroys the modem session. Look for `AT access OK` and
+`Already registered` on the next boot. The driver may miss the close
+acknowledgment even when the next boot immediately gets an AT response.
+
 The ESP can reset while the BG95 is still multiplexing PPP and AT traffic.
 After the quick UART probes and DTR fail, recovery closes DLCIs 1 and 2,
 then sends the same close-down frame as the bundled esp_modem driver.
@@ -33,9 +43,15 @@ backoff (initially five seconds). It skips five 15-second health polls
 because the failed startup already destroyed the modem session. Ordinary
 link monitoring, dead AT recovery and the power-cycle threshold are unchanged.
 
+On managed UART connections the supervisor samples the STATUS pin on its
+100 ms polling tick. Five consecutive OFF readings log `Modem STATUS
+sustained OFF during PPP`. A simultaneous PPP disconnect skips the first
+retry delay. The supervisor waits for a healthy poll before allowing that
+shortcut again. A GPIO reading alone cannot trigger a restart.
+
 For a bench check, start with a working LTE session, trigger a software
-restart and capture the time to the first successful webhook. Check for
-`CMUX close succeeded` followed by `CMUX mode active` without a power cycle.
+restart and capture the time to the first successful webhook. Verify that
+`CMUX mode active` leads to `PPP GOT IP` without a modem power cycle.
 Repeat with a settings restart. If setup fails, look for `CMUX startup failed:
 reconnecting in 5000 ms`. Also check cold boot and a timer wake.
 
