@@ -192,8 +192,9 @@ void lte_inner_stop(void)
  * Does NOT touch s_supervisor_task / s_supervisor_running.
  * Error paths call lte_inner_stop() for clean self-rollback.
  * ----------------------------------------------------------------------- */
-esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg)
+esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg, bool *cmux_failed)
 {
+    *cmux_failed = false;
     if (s_dce || s_netif_ppp)
     {
         return ESP_ERR_INVALID_STATE;
@@ -400,6 +401,7 @@ esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg)
         err = esp_modem_set_mode(s_dce, ESP_MODEM_MODE_CMUX);
         if (err != ESP_OK)
         {
+            *cmux_failed = true;
             /* seen on every warm reset of the ESP with the modem left in
              * CMUX (bench 2026-10-12); the supervisor retries the whole
              * start, so this is a W per standard §10, not an E */
@@ -483,7 +485,8 @@ esp_err_t lte_upstream_pppos_start(const lte_upstream_pppos_config_t *cfg)
     gpio_set_direction(LED_RED_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(LED_RED_PIN, 1);
 
-    esp_err_t err = lte_inner_start(cfg);
+    bool cmux_failed;
+    esp_err_t err = lte_inner_start(cfg, &cmux_failed);
     s_start_in_progress = false;
     if (s_stop_requested)
     {
@@ -500,7 +503,7 @@ esp_err_t lte_upstream_pppos_start(const lte_upstream_pppos_config_t *cfg)
     }
 
     s_supervisor_running = true;
-    s_supervisor_task = lte_supervisor_start();
+    s_supervisor_task = lte_supervisor_start(cmux_failed);
     if (s_supervisor_task == NULL)
     {
         ESP_LOGW(TAG, "Failed to create lte_supervisor task – no auto-reconnect");

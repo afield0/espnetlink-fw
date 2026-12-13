@@ -47,7 +47,7 @@ extern lte_status_t s_status;           /* protected by s_status_mux */
 extern lte_upstream_pppos_config_t s_saved_cfg;
 
 /* lte_upstream_pppos.c: engine lifecycle used by the supervisor task */
-esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg);
+esp_err_t lte_inner_start(const lte_upstream_pppos_config_t *cfg, bool *cmux_failed);
 void lte_inner_stop(void);
 
 /* lte_upstream_pppos_cli.c / lte_upstream_pppos_cli_json.c: the `lte`
@@ -91,7 +91,7 @@ esp_err_t wait_for_cellular_attach(esp_modem_dce_t *dce, uint32_t timeout_ms,
 /* lte_upstream_pppos_monitor.c: task entry + creation helpers */
 void lte_time_sync_task(void *arg);
 TaskHandle_t lte_monitor_start(void);
-TaskHandle_t lte_supervisor_start(void);
+TaskHandle_t lte_supervisor_start(bool cmux_failed);
 #endif /* CONFIG_PPP_SUPPORT */
 
 #ifdef __cplusplus

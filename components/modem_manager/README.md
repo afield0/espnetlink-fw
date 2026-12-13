@@ -19,6 +19,26 @@ LTE engine's remedy for an AT channel that stopped answering: five command
 timeouts in a row and the modem is cycled at once instead of after the
 eight-minute attach, scan and CFUN sequence (2026-10-20).
 
+## Warm restart
+
+The ESP can reset while the BG95 is still multiplexing PPP and AT traffic.
+After the quick UART probes and DTR fail, recovery closes DLCIs 1 and 2,
+then sends the same close-down frame as the bundled esp_modem driver.
+A fresh AT response confirms command mode. DISC on DLCI 0 is a fallback
+only if that probe fails. This runs after boot so even unplanned ESP
+resets use the same path.
+
+If CMUX startup still fails, the LTE supervisor retries after its existing
+backoff (initially five seconds). It skips five 15-second health polls
+because the failed startup already destroyed the modem session. Ordinary
+link monitoring, dead AT recovery and the power-cycle threshold are unchanged.
+
+For a bench check, start with a working LTE session, trigger a software
+restart and capture the time to the first successful webhook. Check for
+`CMUX close succeeded` followed by `CMUX mode active` without a power cycle.
+Repeat with a settings restart. If setup fails, look for `CMUX startup failed:
+reconnecting in 5000 ms`. Also check cold boot and a timer wake.
+
 ## API
 
 - `modem_mgr_config_t` — UART port + TX/RX/RTS/CTS pins, PWR_KEY/STATUS/DTR control pins, STATUS polarity (`status_on_is_low`, true for BG95).

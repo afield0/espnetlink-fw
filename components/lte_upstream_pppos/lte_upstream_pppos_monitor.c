@@ -349,7 +349,7 @@ TaskHandle_t lte_monitor_start(void)
  * ----------------------------------------------------------------------- */
 static void lte_supervisor_task(void *arg)
 {
-    (void)arg;
+    bool cmux_failed = (uintptr_t)arg != 0;
     static const char *TAG_SUP = "lte_sup";
 
     int      consecutive_down     = 0;
@@ -367,8 +367,10 @@ static void lte_supervisor_task(void *arg)
         /* Sleep 15 s in 100 ms chunks – same pattern as lte_monitor_task.
          * Using vTaskDelay in small increments ensures the IDLE task runs
          * and feeds the task watchdog, unlike a single long xEventGroupWaitBits. */
+        /* A failed CMUX transition already tore down the DCE. No monitor
+         * can publish status, so skip the five polls but keep backoff. */
         EventBits_t bits = 0;
-        for (int i = 0; i < 150 && s_supervisor_running; i++)
+        for (int i = 0; !cmux_failed && i < 150 && s_supervisor_running; i++)
         {
             vTaskDelay(pdMS_TO_TICKS(100));
             /* Wake early if BIT_DISCONNECTED is already set */
@@ -397,7 +399,7 @@ static void lte_supervisor_task(void *arg)
         const bool net_ok  = s_status.attached;
         portEXIT_CRITICAL(&s_status_mux);
 
-        if (!at_dead && valid && ppp_up && net_ok)
+        if (!at_dead && !cmux_failed && valid && ppp_up && net_ok)
         {
             /* Truly healthy: reset all counters */
             consecutive_down     = 0;
@@ -416,10 +418,9 @@ static void lte_supervisor_task(void *arg)
             consecutive_down     = 0;
             consecutive_detached = 0;
         }
-        else if (explicit_disconnect)
+        else if (cmux_failed || explicit_disconnect)
         {
-            /* Explicit IP-lost event – act immediately */
-            ESP_LOGW(TAG_SUP, "BIT_DISCONNECTED received");
+            /* A confirmed failure needs no further health polls. */
             consecutive_down     = 0;
             consecutive_detached = 0;
             do_reconnect = true;
@@ -472,7 +473,8 @@ static void lte_supervisor_task(void *arg)
         const unsigned wait_ms = at_dead ? 0 : backoff_ms; /* a dead channel waits for nothing */
 
         ESP_LOGW(TAG_SUP, "%s: reconnecting in %u ms",
-                 at_dead ? "Modem AT channel dead" : "PPP connection lost", wait_ms);
+                 at_dead ? "Modem AT channel dead" :
+                 cmux_failed ? "CMUX startup failed" : "PPP connection lost", wait_ms);
 
         for (unsigned w = 0; w < wait_ms && s_supervisor_running; w += 500)
         {
@@ -507,7 +509,7 @@ static void lte_supervisor_task(void *arg)
         }
 
         ESP_LOGI(TAG_SUP, "Restarting LTE stack (attempt %d)...", consecutive_failures + 1);
-        esp_err_t err = lte_inner_start(&s_saved_cfg);
+        esp_err_t err = lte_inner_start(&s_saved_cfg, &cmux_failed);
 
         /* Always restore original modem-manager setting after the attempt */
         s_saved_cfg.init_modem_manager = orig_init_modem_manager;
@@ -537,14 +539,14 @@ static void lte_supervisor_task(void *arg)
  *        from lte_upstream_pppos_start; the caller stores the handle in
  *        s_supervisor_task).
  */
-TaskHandle_t lte_supervisor_start(void)
+TaskHandle_t lte_supervisor_start(bool cmux_failed)
 {
     /* §2: static stack in PSRAM (start/stop orchestration — no flash). */
     static StaticTask_t s_supervisor_tcb;
     static StackType_t s_supervisor_stack[8192] EXT_RAM_BSS_ATTR;
 
     return xTaskCreateStatic(lte_supervisor_task, "lte_sup",
-                             8192, NULL, 4, s_supervisor_stack,
+                             8192, (void *)(uintptr_t)cmux_failed, 4, s_supervisor_stack,
                              &s_supervisor_tcb);
 }
 
