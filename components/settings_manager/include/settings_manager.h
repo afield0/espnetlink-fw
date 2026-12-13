@@ -325,6 +325,10 @@ esp_err_t settings_manager_restore(const char *name, uint32_t version,
                                    const cJSON *in, bool dry_run,
                                    char *err, size_t err_len, bool *changed);
 
+/* Nonblocking shutdown barrier. Release on abort from the owning task. */
+bool settings_manager_reserve_sleep(void);
+void settings_manager_cancel_sleep(void);
+
 #ifdef __cplusplus
 }
 #endif

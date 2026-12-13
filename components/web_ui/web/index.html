@@ -924,6 +924,61 @@ PAGES.settings=async(view)=>{
       h("div",{class:"frow"},h("label",{},"WebHook Stats"),h("div",{class:"ctl"},statsEl)),
       note("","The WebHook URL and interval are managed by the Home Assistant integration while enabled — it registers itself via POST /api/webhook.")));
   }catch(e){wrap.append(banner("crit","alert","Home Assistant: "+e.message));}
+  try{
+    const values=await api("/api/settings/vehicle_tracking");
+    const live=h("div",{class:"help"});
+    const hold=h("button",{class:"btn sm",type:"button"});
+    let lastUnits=values.speed_units;
+    const rows=await settingsForm("vehicle_tracking",null,{values,onDirty:()=>{
+      if(values.speed_units===lastUnits)return;
+      const factor=lastUnits==="mph"?1.609344:1/1.609344;
+      for(const key of ["medium_speed","high_speed"])
+        values[key]=Math.round(values[key]*factor);
+      lastUnits=values.speed_units;
+      rows.load();
+      store.stage("vehicle_tracking",values);
+      labels();
+    }});
+    function labels(){
+      const names={
+        enabled:"Vehicle tracking",automatic_sleep:"Automatic deep sleep",
+        stationary_minutes:"Stationary before parking (min)",parked_minutes:"Parked check-in (min)",
+        wake_on_bump:"Wake on bump",bump_mg:"Bump threshold (mg)",
+        immediate_bump_report:"Report immediately on bump",speed_units:"Speed units",
+        moving_seconds:"Moving interval (s)",medium_speed:"Medium speed ("+values.speed_units+")",
+        medium_seconds:"Medium interval (s)",high_speed:"High speed ("+values.speed_units+")",
+        high_seconds:"High interval (s)"
+      };
+      for(const row of rows)row.querySelector("label").textContent=names[row.dataset.key];
+    }
+    labels();
+    const refresh=async()=>{
+      const s=await tryGet("/api/tracking");
+      if(!s)return;
+      hold.textContent=s.hold_s?"Resume auto sleep":"Stay awake 30 min";
+      hold.onclick=async()=>{
+        try{
+          await api("/api/tracking/hold",{method:s.hold_s?"DELETE":"POST"});
+          await refresh();
+        }catch(e){toast(e.message,"err");}
+      };
+      const detail=[s.tracking_state.replace("_"," "),"Wake: "+s.wake_reason];
+      if(s.tracking_state!=="disabled"){
+        detail.push(s.speed==null?"No fresh fix":s.speed.toFixed(1)+" "+s.units,
+          "Interval: "+s.report_interval_s+" s","Next report: "+(s.next_report_s?s.next_report_s+" s":"due"));
+        if(s.hold_s)detail.push("Awake hold: "+s.hold_s+" s");
+        else if(s.sleep_in_s!=null)detail.push(s.sleep_in_s?"Sleep in "+s.sleep_in_s+" s":"Sleep pending delivery");
+      }
+      live.textContent=detail.join(" · ");
+    };
+    wrap.append(card("Vehicle Tracking","activity",...rows,
+      note("","Uses the enabled Home Assistant webhook and overrides its interval. Sleep disconnects USB. A parked check-in needs a fresh GPS fix and successful delivery before returning to sleep."),
+      live,hold));
+    await refresh();
+    if(!values.enabled)return null;
+    const poll=setInterval(()=>{if(conn.state==="online")refresh();},5000);
+    return ()=>clearInterval(poll);
+  }catch(e){wrap.append(banner("crit","alert","Vehicle Tracking: "+e.message));}
   return null;
 };
 

@@ -1,9 +1,9 @@
 /**
  * @file test_main.c
- * @brief Host tests for main's pure status-LED policy (main_status_led.h):
+ * @brief Host tests for vehicle tracking and the status-LED policy (main_status_led.h):
  *        the LTE fold, every row of the color/pattern table, the release
  *        case, and the one-level palette rule the AW2023 pattern engine
- *        needs. Expected output: 9 Tests 0 Failures 0 Ignored.
+ *        needs. Tracking cases live in test_tracking.c.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -222,9 +222,12 @@ static void test_names(void)
     TEST_ASSERT_EQUAL_STRING("off", status_led_lte_name(STATUS_LED_LTE_OFF));
 }
 
+void run_tracking_tests(void);
+
 void app_main(void)
 {
     UNITY_BEGIN();
+    run_tracking_tests();
     RUN_TEST(test_lte_fold_disabled_wins);
     RUN_TEST(test_lte_fold_stages);
     RUN_TEST(test_lte_fold_sim_fault);

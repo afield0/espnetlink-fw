@@ -191,6 +191,34 @@ agnss -i <seconds>   Set cache interval (minimum 10 s)
 
 ### 2.7 Power / Sleep
 
+**Settings → Vehicle Tracking** is opt-in. Configure the Home Assistant webhook,
+GPS and IMU first. Submit the tracking settings and reboot. The tracker uses
+the existing webhook credentials and overrides its normal interval while active.
+USB administration disconnects during deep sleep. Use **Stay awake 30 min**
+for maintenance before parking, or power-cycle for a new stationary countdown.
+
+By default a bump wakes the tracker at about 50 mg. It reports as soon as
+the uplink is ready and follows up when a fresh position arrives. Sustained
+IMU motion or two distinct fresh speed samples above 3 mph start tracking.
+Reports run every 60 seconds, every 30 seconds at 15 mph and every 15 seconds
+at 45 mph. The thresholds have 2 mph of hysteresis on slowdown. The tracker
+falls back to the moving interval during sustained IMU activity without a fix.
+
+After 10 quiet minutes the tracker sends a final parked position and sleeps.
+The timer targets a 30-minute cadence including reconnect time. A bump can
+wake it earlier. With automatic sleep disabled the same parked interval runs
+while awake. Failed posts retry after 15, 30, 60, 120 and then 300 seconds.
+The existing repeated-403 pause still applies. Automatic sleep requires a
+successful parked post with a fresh location, so poor reception can keep the
+device awake indefinitely. Allow for the parked cadence in HA availability
+settings. Use Last seen to check actual arrivals.
+
+The settings group is `vehicle_tracking`. `GET /api/tracking` reports live
+state, deadlines, speed and wake cause. `POST /api/tracking/hold` holds the
+device awake for 30 minutes and `DELETE` releases the hold. Webhook status
+adds `tracking_state`, `wake_reason`, `motion_detected`, `report_interval_s`
+and `sleep_enabled`. The wake reason describes the current boot.
+
 ```
 sleep 1              Light sleep: power off GPS and LTE, keep USB active.
                      Resume with the 'wake' command.
@@ -201,7 +229,7 @@ sleep 2 [secs]       Deep sleep: power off everything including USB.
 sleep 3              Deep sleep: USB mux off, wake on WAKE_GPIO pin (active-low).
 
 sleep 4 [thresh]     Deep sleep: wake on IMU motion (Wake-on-Motion).
-                     thresh = acceleration threshold in mg, 1–255 (default 50).
+                     thresh = 1–255 raw steps of about 3.9 mg (default 50 steps).
 
 wake                 Wake from sleep mode 1 (reboots to re-initialise peripherals).
 ```

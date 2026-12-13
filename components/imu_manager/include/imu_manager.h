@@ -75,6 +75,9 @@ esp_err_t imu_manager_init(void);
 esp_err_t imu_manager_start(void);
 esp_err_t imu_manager_stop(void);
 
+/** Monotonic count of significant motion events, even during a blocking POST. */
+uint32_t imu_manager_motion_sequence(void);
+
 /** Current debounced activity state. */
 imu_manager_activity_t imu_manager_activity(void);
 

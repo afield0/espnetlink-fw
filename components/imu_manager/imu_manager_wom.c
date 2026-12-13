@@ -11,6 +11,7 @@
  */
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_check.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -42,8 +43,7 @@ esp_err_t imu_manager_prepare_wom_wake(uint8_t threshold)
 
     /* park the detector: its polling read-clears INT_STATUS2 and races
      * the arm sequence (the task idles once stop() drops s_started) */
-    (void)imu_manager_stop();
-    vTaskDelay(pdMS_TO_TICKS(250));
+    ESP_RETURN_ON_ERROR(imu_manager_stop(), TAG, "stop detector");
 
     /* 1. accel low-power @ 25 Hz (WOM-friendly), gyro off */
     esp_err_t ret = icm42670_acce_set_pwr(dev, ACCE_PWR_LOWPOWER);
@@ -69,25 +69,25 @@ esp_err_t imu_manager_prepare_wom_wake(uint8_t threshold)
         return ret;
     }
 
-    icm42670_gyro_set_pwr(dev, GYRO_PWR_OFF);
+    ESP_RETURN_ON_ERROR(icm42670_gyro_set_pwr(dev, GYRO_PWR_OFF), TAG, "arm motion wake");
 
     /* 2. WoM thresholds (MREG1 bank) */
-    icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_X_THR,
-                                 threshold);
-    icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_Y_THR,
-                                 threshold);
-    icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_Z_THR,
-                                 threshold);
+    ESP_RETURN_ON_ERROR(icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_X_THR,
+                                 threshold), TAG, "arm motion wake");
+    ESP_RETURN_ON_ERROR(icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_Y_THR,
+                                 threshold), TAG, "arm motion wake");
+    ESP_RETURN_ON_ERROR(icm42670_write_mreg_register(dev, 1, ICM42670_MREG1_ACCEL_WOM_Z_THR,
+                                 threshold), TAG, "arm motion wake");
 
     /* 3. INT1 push-pull, active HIGH */
-    icm42670_write_register(dev, ICM42670_INT_CONFIG, 0x03);
+    ESP_RETURN_ON_ERROR(icm42670_write_register(dev, ICM42670_INT_CONFIG, 0x03), TAG, "arm motion wake");
 
     /* 4. only WoM X/Y/Z may drive INT1 (no stray wake sources) */
-    icm42670_write_register(dev, ICM42670_INT_SOURCE0, 0x00);
-    icm42670_write_register(dev, ICM42670_INT_SOURCE1, 0x07);
+    ESP_RETURN_ON_ERROR(icm42670_write_register(dev, ICM42670_INT_SOURCE0, 0x00), TAG, "arm motion wake");
+    ESP_RETURN_ON_ERROR(icm42670_write_register(dev, ICM42670_INT_SOURCE1, 0x07), TAG, "arm motion wake");
 
     /* 5. WOM_EN, initial-reference mode, OR of the axes */
-    icm42670_write_register(dev, ICM42670_WOM_CONFIG, 0x01);
+    ESP_RETURN_ON_ERROR(icm42670_write_register(dev, ICM42670_WOM_CONFIG, 0x01), TAG, "arm motion wake");
 
     vTaskDelay(pdMS_TO_TICKS(50)); /* let the WoM engine settle */
     ESP_LOGI(TAG, "WOM armed: threshold=%u (~%u mg), INT1 active HIGH",
@@ -135,5 +135,5 @@ esp_err_t imu_manager_prepare_wom_wake(uint8_t threshold)
     }
 
     ESP_LOGW(TAG, "INT1 never settled low; motion wake may be immediate");
-    return ESP_OK; /* still armed: an early wake beats no sleep */
+    return ESP_ERR_TIMEOUT;
 }
