@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "ha_webhooks.c" "tracking_policy.c" "remote.c" "remote_policy.c" "tracking.c"
+    SRCS "ha_webhooks.c" "tracking_policy.c" "trail.c" "trail_policy.c" "remote.c" "remote_policy.c" "tracking.c"
          "ha_webhooks_settings.c"
          "ha_webhooks_http.c"
          "ha_webhooks_post.c"

@@ -3,7 +3,9 @@
 bool remote_valid(const remote_policy_t *p)
 {
     const uint32_t *v = p->v;
-    return v[RC_BASE] <= RC_ARMED && v[RC_SLEEP] <= 1 && v[RC_BUMP] <= 1 &&
+    return v[RC_BUDGET] >= 1 && v[RC_BUDGET] <= 30 &&
+           v[RC_FIRST] >= 5 && v[RC_FIRST] <= v[RC_CAP] && v[RC_CAP] <= 1440 &&
+           v[RC_BASE] <= RC_ARMED && v[RC_SLEEP] <= 1 && v[RC_BUMP] <= 1 &&
            v[RC_MG] >= 4 && v[RC_MG] <= 995 &&
            v[RC_QUIET_MIN] >= 1 && v[RC_QUIET_MIN] <= 120 &&
            v[RC_PARK_MIN] >= 5 && v[RC_PARK_MIN] <= 1440 &&
@@ -45,6 +47,9 @@ bool remote_parse(const char *data, size_t len, uint32_t current,
 track_config_t remote_effective(const remote_policy_t *p, track_config_t c)
 {
     const uint32_t *v = p->v;
+    c.budget_s = v[RC_BUDGET] * 60;
+    c.retry_s = v[RC_FIRST] * 60;
+    c.retry_cap_s = v[RC_CAP] * 60;
     c.deep_sleep = v[RC_SLEEP];
     c.bump = v[RC_BUMP];
     c.threshold_mg = v[RC_MG];
@@ -60,8 +65,8 @@ track_config_t remote_effective(const remote_policy_t *p, track_config_t c)
     {
         bool recovery = v[RC_TEMP] == RC_RECOVERY;
         c.deep_sleep = false;
-        c.parked_s = recovery ? 15 : 60;
-        c.moving_s = c.medium_s = c.high_s = recovery ? 5 : 60;
+        c.parked_s = recovery ? 30 : 60;
+        c.moving_s = c.medium_s = c.high_s = recovery ? 30 : 60;
     }
     return c;
 }

@@ -1,4 +1,4 @@
-// ET3: one pinned P-256 key, one request challenge, one atomic NVS record.
+// ET4: one pinned P-256 key, one request challenge, one atomic NVS record.
 // Only the webhook poster owns this state after startup. No key is sent to HA.
 #include "remote.h"
 #include "dev_status_manager.h"
@@ -84,14 +84,18 @@ void remote_init(const char *key, track_config_t *local)
         0, RC_CUSTOM, local->deep_sleep, local->bump, local->threshold_mg,
         local->quiet_s / 60, local->parked_s / 60, local->moving_s,
         lround(local->medium_mph * scale), local->medium_s,
-        lround(local->high_mph * scale), local->high_s, 0, 0, 0, local->metric
+        lround(local->high_mph * scale), local->high_s, 0, 0, 0, local->metric,
+        local->budget_s / 60, local->retry_s / 60, local->retry_cap_s / 60
     }};
     nvs_handle_t h;
     if (nvs_open("tracker", NVS_READONLY, &h) == ESP_OK)
     {
-        record_t saved;
+        // ET3 records end immediately before the three new policy fields.
+        // Read the old prefix over local defaults, preserving key and revision.
+        record_t saved = current;
         size_t n = sizeof(saved);
-        if (nvs_get_blob(h, "et3", &saved, &n) == ESP_OK && n == sizeof(saved) &&
+        if (nvs_get_blob(h, "et3", &saved, &n) == ESP_OK &&
+            (n == sizeof(saved) || n == offsetof(record_t, policy) + RC_BUDGET * sizeof(uint32_t)) &&
             !memcmp(saved.point, current.point, POINT_SIZE) && remote_valid(&saved.policy))
         {
             current.policy = saved.policy;
@@ -152,7 +156,7 @@ void remote_response(const char *body, size_t len)
 {
     if (!paired || !nonce[0] || !body || len > 384 || len < 2*SIG_SIZE + 2) return;
     char prefix[64];
-    int n = snprintf(prefix, sizeof(prefix), "ET3:%s:%s:", dev_status_manager_device_id(), nonce);
+    int n = snprintf(prefix, sizeof(prefix), "ET4:%s:%s:", dev_status_manager_device_id(), nonce);
     nonce[0] = 0;
     size_t end = len - 2*SIG_SIZE - 1;
     update_t job = {.next = current, .message = body, .len = end};

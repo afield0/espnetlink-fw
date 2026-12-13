@@ -36,6 +36,7 @@
 #include "gps.h"
 #include "tracking.h"
 #include "remote.h"
+#include "trail.h"
 #include "http_client_manager.h"
 #include "lte_upstream_pppos.h"
 #include "mdns_manager.h"
@@ -402,6 +403,7 @@ static char *build_payload(bool full, bool *sent_fix)
     {
         tracking_status(sent, false);
         remote_report(sent);
+        trail_attach(root);
     }
     cJSON_Delete(status);
 
@@ -638,12 +640,14 @@ static void poster_task(void *arg)
         if (!lte_up &&
             !dev_status_manager_any_set(DEV_STATUS_NETWORK_CONNECTED_MASK))
         {
+            if (adaptive) trail_sample();
             vTaskDelay(pdMS_TO_TICKS(3000));
             continue;
         }
 
         if (s_reject_streak >= HW_REJECT_LIMIT)
         {
+            if (adaptive) trail_sample();
             continue; /* identity rejected — paused until re-registration */
         }
 
@@ -753,6 +757,7 @@ static void poster_task(void *arg)
         atomic_flag_clear(&s_transport_busy);
         if (adaptive)
         {
+            trail_finish(ok);
             tracking_result(ok, sent_fix);
             if (!ok) s_resync = true; /* keep the 403 rejection streak */
         }

@@ -1,6 +1,7 @@
 #include "gps.h"
 #include "agnss_internal.h"
 
+#include <time.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +52,7 @@ typedef struct
     double speed_knots;
     double speed_kmph;
     double course_deg;
+    struct tm rmc_utc;
     uint32_t rmc_ms;  /* valid position and speed from the same RMC sample */
     uint32_t last_update_ms;
 } gps_fix_t;
@@ -265,6 +267,7 @@ static void gps_fix_update_from_gprmc(const nmea_gprmc_s *gprmc)
     s_fix.lat = gps_coord_to_decimal(gprmc->latitude.degrees, gprmc->latitude.minutes, (char)gprmc->latitude.cardinal);
     s_fix.lon = gps_coord_to_decimal(gprmc->longitude.degrees, gprmc->longitude.minutes, (char)gprmc->longitude.cardinal);
     s_fix.speed_knots = gprmc->gndspd_knots;
+    s_fix.rmc_utc = gprmc->date_time;
     s_fix.rmc_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
     s_fix.course_deg = gprmc->track_deg;
     s_fix.last_update_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
@@ -628,6 +631,7 @@ esp_err_t gps_get_fix(gps_fix_snapshot_t *out)
     out->speed_knots    = s_fix.speed_knots;
     out->speed_kmph     = s_fix.speed_kmph;
     out->course_deg     = s_fix.course_deg;
+    out->rmc_utc = s_fix.rmc_utc;
     out->rmc_ms         = s_fix.rmc_ms;
     out->last_update_ms = s_fix.last_update_ms;
 

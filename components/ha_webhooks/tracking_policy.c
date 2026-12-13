@@ -21,9 +21,28 @@ uint8_t track_threshold(unsigned mg)
     return steps > 255 ? 255 : steps;
 }
 
+unsigned track_retry(const track_config_t *c, unsigned misses)
+{
+    unsigned delay = c->retry_s;
+    while (misses && delay < c->retry_cap_s)
+    {
+        delay *= 2;
+        --misses;
+    }
+    return delay < c->retry_cap_s ? delay : c->retry_cap_s;
+}
+
+// Elapsed time also covers an absent uplink, when no POST is attempted.
+bool track_timeout(const track_policy_t *s, const track_config_t *c, unsigned now, bool held)
+{
+    return c->enabled && c->deep_sleep && !held && s->band == PARKED &&
+           !s->previous_fast && now >= s->quiet_until + c->budget_s;
+}
+
 bool track_valid(const track_config_t *c)
 {
-    return c->medium_mph > 3 && c->medium_mph < c->high_mph &&
+    return c->budget_s && c->retry_s && c->retry_s <= c->retry_cap_s &&
+           c->medium_mph > 3 && c->medium_mph < c->high_mph &&
            c->parked_s >= 300 && c->moving_s >= c->medium_s &&
            c->medium_s >= c->high_s;
 }
@@ -88,6 +107,7 @@ bool track_tick(track_policy_t *s, const track_config_t *c, unsigned now,
         s->next_report = now;
     if (s->wake == TRACK_BUMP && !c->immediate && !s->sent && s->band == STOPPING)
         s->next_report = c->moving_s;
+    if (departing) s->failures = 0; // motion supersedes the parked retry delay
     if (s->failures) s->next_report = s->retry_at;
     // A slow LTE attach must not swallow the original bump notification.
     bool bump_pending = s->wake == TRACK_BUMP && c->immediate && !s->sent;
