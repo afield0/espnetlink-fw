@@ -1,4 +1,25 @@
-# ESPNetLink
+# ESPNetLink vehicle tracking firmware
+
+This fork of [MeatPi ESPNetLink](https://github.com/meatpiHQ/espnetlink-fw) adds parked and driving modes for a vehicle tracker. Pair it with [ESPNetLink Tracker for Home Assistant](https://github.com/afield0/ha-espnetlink) to receive reports over LTE. The tracker initiates each HTTPS request, so Home Assistant needs no inbound connection to the vehicle.
+
+## Vehicle tracking
+
+| When | Default behavior with tracking enabled |
+| --- | --- |
+| Moving | Report every 60 seconds, every 30 seconds at 15 mph, and every 15 seconds at 45 mph. Configure the speed thresholds and intervals in the web UI. |
+| Parked | After 10 quiet minutes, deliver a fresh parked fix before entering deep sleep. A timer targets a check-in every 30 minutes. |
+| Bumped | Wake on accelerometer activity (about 50 mg by default). Report when the uplink is ready and follow up with a fresh fix. |
+| Servicing | Choose **Stay awake 30 min** to keep USB administration available while parked. |
+
+The fork handles uncached TLS certificate reads on an internal stack for client certificate authentication. The [warm restart changes](components/modem_manager/README.md#warm-restart) close leftover BG95 modem channels and retry a failed CMUX setup after an initial five-second delay. These changes came after [tracker beta 1](https://github.com/afield0/espnetlink-fw/releases/tag/v1.23.1-tracker-beta.1).
+
+### Connect to Home Assistant
+
+1. [Set up the integration](https://github.com/afield0/ha-espnetlink#setup-and-cutover) and copy the vehicle’s private webhook URL.
+2. Enable Home Assistant posting and **Manual Override** on the device. Enter the URL and select the certificate set if using mutual TLS. Verify that **Last seen** advances in Home Assistant.
+3. Configure GPS and the IMU, then enable **Settings → Vehicle Tracking**, submit and reboot. Tracking is off by default.
+
+See [Power / Sleep](#27-power--sleep) for retry timing, wake behavior and API endpoints. A missing GPS fix or failed delivery can keep the tracker awake and drain a parked vehicle’s battery.
 
 <p align="center">
   <img src="https://github.com/meatpiHQ/espnetlink-fw/assets/94690098/9cc7a7a6-045a-4f0f-9de6-a1b4978c9b16" alt="First Image" width="45%">
