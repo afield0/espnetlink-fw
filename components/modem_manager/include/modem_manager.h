@@ -70,6 +70,12 @@ typedef struct {
 	bool        status_on_is_low; // Typically true for BG95
 } modem_mgr_config_t;
 
+/** Preload the inactive level before enabling the MCU power-key output. */
+void modem_mgr_idle_power_key(gpio_num_t pin);
+
+/** Read the configured hardware STATUS signal. False if not initialized. */
+bool modem_mgr_status_off(void);
+
 /**
  * @brief Initialize the BG95 cellular modem
  *

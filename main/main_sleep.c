@@ -26,6 +26,7 @@
 #include "imu_manager.h"
 #include "led_manager.h"
 #include "lte_upstream_pppos.h"
+#include "modem_manager.h"
 #include "usb_cli_console.h"
 
 #include "main_compose.h"
@@ -85,10 +86,7 @@ static void sleep_power_off_peripherals(void)
     gpio_reset_pin(LTE_STATUS_PIN);
     gpio_set_direction(LTE_STATUS_PIN, GPIO_MODE_INPUT);
 
-    // Ensure PWR_KEY is configured as output
-    gpio_reset_pin(LTE_PWR_KEY_PIN);
-    gpio_set_direction(LTE_PWR_KEY_PIN, GPIO_MODE_OUTPUT);
-    gpio_set_level(LTE_PWR_KEY_PIN, 0);
+    modem_mgr_idle_power_key(LTE_PWR_KEY_PIN);
 
     // Check if modem is already off
     if (gpio_get_level(LTE_STATUS_PIN) != 0)

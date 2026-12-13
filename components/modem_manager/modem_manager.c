@@ -146,10 +146,7 @@ void sleep_ms(uint32_t ms)
  */
 static void modem_gpio_init(void)
 {
-    // PWR_KEY (active low)
-    gpio_reset_pin(s_cfg.pwr_key_pin);
-    gpio_set_direction(s_cfg.pwr_key_pin, GPIO_MODE_OUTPUT);
-    gpio_set_level(s_cfg.pwr_key_pin, 0); 
+    modem_mgr_idle_power_key(s_cfg.pwr_key_pin);
 
     // STATUS (input) - low when modem is ON per hw_config.h comment
     gpio_reset_pin(s_cfg.status_pin);
@@ -186,7 +183,7 @@ static bool modem_status_is_on(void)
  */
 static void modem_pwrkey_pulse(uint32_t ms)
 {
-    // Active low pulse
+    // Q5 inverts the active-high MCU pulse at the BG95.
     gpio_set_level(s_cfg.pwr_key_pin, 1);
     sleep_ms(ms);
     gpio_set_level(s_cfg.pwr_key_pin, 0);
@@ -213,6 +210,31 @@ static esp_err_t modem_wait_status(bool want_on, uint32_t timeout_ms)
 }
 
 static bool s_gpio_ready; /* set by modem_mgr_init: modem_mgr_power_cycle() may run */
+
+bool modem_mgr_status_off(void)
+{
+    return s_gpio_ready && !modem_status_is_on();
+}
+
+void modem_mgr_idle_power_key(gpio_num_t pin)
+{
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin))
+    {
+        ESP_LOGE(TAG, "Invalid modem power key GPIO");
+        return;
+    }
+    /* Q5 asserts PWRKEY when GPIO13 is high. gpio_reset_pin() enables a
+     * pull-up, which is the wrong bias while the output is disabled. */
+    const gpio_config_t idle = {
+        .pin_bit_mask = 1ULL << pin,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_set_level(pin, 0);
+    gpio_config(&idle);
+}
 
 /**
  * @brief Perform a safe modem reset sequence with graceful shutdown

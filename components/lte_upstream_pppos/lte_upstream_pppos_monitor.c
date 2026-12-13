@@ -362,6 +362,8 @@ static void lte_supervisor_task(void *arg)
     /* Remember original setting – supervisor may temporarily override it */
     const bool orig_init_modem_manager = s_saved_cfg.init_modem_manager;
 
+    unsigned off_samples = 0;
+    bool fast_retry_used = false;
     while (s_supervisor_running)
     {
         /* Sleep 15 s in 100 ms chunks – same pattern as lte_monitor_task.
@@ -373,6 +375,20 @@ static void lte_supervisor_task(void *arg)
         for (int i = 0; !cmux_failed && i < 150 && s_supervisor_running; i++)
         {
             vTaskDelay(pdMS_TO_TICKS(100));
+            /* Observe STATUS before PPP times out. Never tear down a link
+             * on a GPIO sample alone. Only the managed UART has this pin. */
+            if (orig_init_modem_manager && !s_saved_cfg.use_usb && s_dce &&
+                modem_mgr_status_off())
+            {
+                if (off_samples < 5 && ++off_samples == 5)
+                {
+                    ESP_LOGW(TAG_SUP, "Modem STATUS sustained OFF during PPP");
+                }
+            }
+            else
+            {
+                off_samples = 0;
+            }
             /* Wake early if BIT_DISCONNECTED is already set */
             if (s_evt && (xEventGroupGetBits(s_evt) & BIT_DISCONNECTED))
             {
@@ -406,6 +422,7 @@ static void lte_supervisor_task(void *arg)
             consecutive_detached = 0;
             consecutive_failures = 0;
             backoff_ms = 5000;
+            fast_retry_used = false;
             continue;
         }
 
@@ -470,10 +487,19 @@ static void lte_supervisor_task(void *arg)
             continue;
         }
 
-        const unsigned wait_ms = at_dead ? 0 : backoff_ms; /* a dead channel waits for nothing */
+        /* Skip one backoff only when both PPP and STATUS confirm loss.
+         * The normal startup path rechecks STATUS before pulsing PWRKEY. */
+        const bool powered_off = explicit_disconnect && off_samples == 5 && !fast_retry_used;
+        if (powered_off)
+        {
+            fast_retry_used = true;
+        }
+        off_samples = 0;
+        const unsigned wait_ms = (at_dead || powered_off) ? 0 : backoff_ms;
 
         ESP_LOGW(TAG_SUP, "%s: reconnecting in %u ms",
                  at_dead ? "Modem AT channel dead" :
+                 powered_off ? "Modem powered off" :
                  cmux_failed ? "CMUX startup failed" : "PPP connection lost", wait_ms);
 
         for (unsigned w = 0; w < wait_ms && s_supervisor_running; w += 500)
