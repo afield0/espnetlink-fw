@@ -6,6 +6,7 @@ idf_component_register(
          "main_rollback.c"
          "main_cli.c"
          "main_cli_system.c"
+         "main_sleep.c"
          "main_cli_net.c"
          "main_cli_factory.c"
          "main_legacy_import.c"

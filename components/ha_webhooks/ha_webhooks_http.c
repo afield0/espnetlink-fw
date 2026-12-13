@@ -13,6 +13,7 @@
 #include "http_server_manager.h"
 
 #include "ha_webhooks_private.h"
+#include "tracking.h"
 
 static const char *TAG = "ha_webhooks";
 
@@ -250,9 +251,25 @@ static esp_err_t delete_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t tracking_handler(httpd_req_t *req)
+{
+    if (req->method != HTTP_GET && !tracking_hold(req->method == HTTP_POST))
+    {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "Sleep already starting");
+    }
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return ESP_ERR_NO_MEM;
+    tracking_status(o, true);
+    return send_json(req, o, "200 OK");
+}
+
 esp_err_t ha_webhooks_register_http(void)
 {
     static const httpd_uri_t URIS[] = {
+        { .uri = "/api/tracking", .method = HTTP_GET, .handler = tracking_handler },
+        { .uri = "/api/tracking/hold", .method = HTTP_POST, .handler = tracking_handler },
+        { .uri = "/api/tracking/hold", .method = HTTP_DELETE, .handler = tracking_handler },
         { .uri = "/api/webhook", .method = HTTP_GET, .handler = get_handler },
         { .uri = "/api/webhook", .method = HTTP_POST, .handler = post_handler },
         { .uri = "/api/webhook", .method = HTTP_DELETE,

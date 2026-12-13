@@ -1,12 +1,11 @@
-# Host test compiles ONLY the pure status-LED policy (main_status_led_policy.c):
-# no RTOS, no I2C, no component calls. led_manager's public header supplies
-# the indication types.
+# Pure status LED and vehicle tracking policies. No hardware required.
+set(tracker "${CMAKE_CURRENT_LIST_DIR}/../../../components/ha_webhooks")
 set(fw_main "${CMAKE_CURRENT_LIST_DIR}/../..")
 set(led_dir "${CMAKE_CURRENT_LIST_DIR}/../../../components/led_manager")
 
 idf_component_register(
-    SRCS "test_main.c"
+    SRCS "test_main.c" "test_tracking.c" "${tracker}/tracking_policy.c"
          "${fw_main}/main_status_led_policy.c"
-    INCLUDE_DIRS "${fw_main}" "${led_dir}/include"
+    INCLUDE_DIRS "${tracker}" "${fw_main}" "${led_dir}/include"
     REQUIRES unity
 )

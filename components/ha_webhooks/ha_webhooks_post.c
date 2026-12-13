@@ -20,6 +20,8 @@
  * Stats updates are cache-only (no flash) — §2 corollary.
  */
 #include <string.h>
+#include <stdatomic.h>
+#include "ha_webhooks.h"
 
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -32,6 +34,7 @@
 
 #include "dev_status_manager.h"
 #include "gps.h"
+#include "tracking.h"
 #include "http_client_manager.h"
 #include "lte_upstream_pppos.h"
 #include "mdns_manager.h"
@@ -215,7 +218,8 @@ static cJSON *build_gps(void)
 {
     gps_fix_snapshot_t fix;
 
-    if (gps_get_fix(&fix) != ESP_OK || !fix.valid || !fix.has_fix)
+    if (gps_get_fix(&fix) != ESP_OK || !fix.valid || !fix.has_fix ||
+        (tracking_enabled() && !tracking_fresh(&fix)))
     {
         return NULL; /* no fix -> omit the section (HA keeps last position) */
     }
@@ -333,7 +337,7 @@ static void add_section(cJSON *root, const char *name, cJSON *curr,
     }
 }
 
-static char *build_payload(bool full)
+static char *build_payload(bool full, bool *sent_fix)
 {
     cJSON *root = cJSON_CreateObject();
 
@@ -393,6 +397,10 @@ static char *build_payload(bool full)
         }
     }
 
+    if (tracking_enabled() && sent)
+    {
+        tracking_status(sent, false);
+    }
     cJSON_Delete(status);
 
     /* gps — always the FULL section when a fix exists (never diffed: the
@@ -401,7 +409,9 @@ static char *build_payload(bool full)
 
     if (gps != NULL)
     {
-        cJSON_AddItemToObject(root, "gps", gps);
+        *sent_fix = cJSON_AddItemToObject(root, "gps", gps) &&
+                    cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(gps, "latitude")) &&
+                    cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(gps, "longitude"));
     }
 
     char *body = cJSON_PrintUnformatted(root);
@@ -577,6 +587,18 @@ static bool post_failover(const hw_config_t *c, const void *body,
 
 /* ---- the task ------------------------------------------------------------- */
 
+static atomic_flag s_transport_busy = ATOMIC_FLAG_INIT;
+
+bool ha_webhooks_reserve_sleep(void)
+{
+    return !atomic_flag_test_and_set(&s_transport_busy);
+}
+
+void ha_webhooks_cancel_sleep(void)
+{
+    atomic_flag_clear(&s_transport_busy);
+}
+
 static void poster_task(void *arg)
 {
     (void)arg;
@@ -592,6 +614,12 @@ static void poster_task(void *arg)
         hw_config_t c;
 
         if (!hw_config_get(&c) || !c.enabled || c.url[0] == '\0')
+        {
+            continue;
+        }
+
+        bool adaptive = tracking_enabled();
+        if (adaptive && !tracking_tick())
         {
             continue;
         }
@@ -616,21 +644,25 @@ static void poster_task(void *arg)
 
         uint32_t now = xTaskGetTickCount() / configTICK_RATE_HZ;
 
-        if ((now - last_attempt) < c.interval_s)
+        if (!adaptive && (now - last_attempt) < c.interval_s)
         {
             continue;
         }
 
         /* schedule on ATTEMPT, not success — a down endpoint must not be
            retried every second (legacy lesson) */
+        if (atomic_flag_test_and_set(&s_transport_busy)) continue;
         last_attempt = now;
 
-        char *body = build_payload(c.data_mode_full);
+        bool sent_fix = false;
+        char *body = build_payload(c.data_mode_full, &sent_fix);
 
         if (body == NULL)
         {
             /* not silent (ESPNetLink): a permanently-failing build would
                otherwise look exactly like "poster never ran" */
+            atomic_flag_clear(&s_transport_busy);
+            if (adaptive) tracking_result(false, false);
             ESP_LOGW(TAG, "payload build failed; skipping this cycle");
             continue;
         }
@@ -713,6 +745,12 @@ static void poster_task(void *arg)
         }
 
         hw_stats_set(&st);
+        atomic_flag_clear(&s_transport_busy);
+        if (adaptive)
+        {
+            tracking_result(ok, sent_fix);
+            if (!ok) s_resync = true; /* keep the 403 rejection streak */
+        }
     }
 
     s_task = NULL;

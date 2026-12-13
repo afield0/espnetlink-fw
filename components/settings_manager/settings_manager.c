@@ -595,3 +595,13 @@ const char *settings_manager_last_error(void)
 {
     return s_last_error;
 }
+
+bool settings_manager_reserve_sleep(void)
+{
+    return s_lock && xSemaphoreTakeRecursive(s_lock, 0) == pdTRUE;
+}
+
+void settings_manager_cancel_sleep(void)
+{
+    sm_unlock();
+}

@@ -27,6 +27,7 @@ typedef struct
     double   speed_knots;
     double   speed_kmph;
     double   course_deg;
+    uint32_t rmc_ms;  /* valid position and speed from the same RMC sample */
     uint32_t last_update_ms;
 } gps_fix_snapshot_t;
 

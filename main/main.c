@@ -673,6 +673,7 @@ void app_main(void)
     start_component("http_client_manager", http_client_manager_start);
     start_component("mdns_manager", mdns_manager_start);
     start_component("vpn_manager", vpn_manager_start);
+    ha_webhooks_set_sleep_handler(main_tracking_sleep);
     start_component("ha_webhooks", ha_webhooks_start);
     start_component("cmdline_manager", cmdline_manager_start);
 

@@ -25,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include <stdatomic.h>
 #include "icm42670.h"
 
 #include "dev_status_manager.h"
@@ -62,7 +63,14 @@ static StaticTask_t s_tcb;                            /* internal: FreeRTOS */
 static StackType_t s_stack[3072] EXT_RAM_BSS_ATTR;
 static imu_policy_t s_policy;
 static volatile imu_manager_activity_t s_activity = IMU_MANAGER_UNKNOWN;
-static bool s_started;
+static atomic_bool s_started;
+static atomic_bool s_parked;
+static atomic_uint s_motion_sequence;
+
+uint32_t imu_manager_motion_sequence(void)
+{
+    return atomic_load(&s_motion_sequence);
+}
 
 /* event subscribers (fan-out under s_sub_lock; publish from the task) */
 static QueueHandle_t s_subs[IMU_MANAGER_MAX_SUBSCRIBERS];
@@ -114,6 +122,12 @@ static void detector_task(void *arg)
     {
         vTaskDelay(pdMS_TO_TICKS(IMU_TICK_MS));
 
+        if (!s_started)
+        {
+            s_parked = true;
+            continue;
+        }
+        s_parked = false;
         /* poll + demux: INT_STATUS2 latches SMD + per-axis WOM bits
          * since the last read and clears on read */
         bool smd = false;
@@ -136,6 +150,7 @@ static void detector_task(void *arg)
 
         if (smd)
         {
+            atomic_fetch_add(&s_motion_sequence, 1);
             ESP_LOGD(TAG, "SMD event");
             publish(IMU_MANAGER_EVENT_SMD, 0, now);
         }
@@ -346,6 +361,14 @@ esp_err_t imu_manager_start(void)
         return ESP_OK;
     }
 
+    if (s_task)
+    {
+        esp_err_t resume = detectors_configure();
+        s_parked = false;
+        s_started = resume == ESP_OK;
+        return resume;
+    }
+
     esp_err_t err = icm42670_create(i2c_bus_handle(),
                                     ICM42670_I2C_ADDRESS, &s_dev);
 
@@ -388,7 +411,9 @@ esp_err_t imu_manager_start(void)
 esp_err_t imu_manager_stop(void)
 {
     s_started = false;
-    return ESP_OK;
+    for (int i = 0; s_task && !s_parked && i < 50; ++i)
+        vTaskDelay(pdMS_TO_TICKS(10));
+    return s_task && !s_parked ? ESP_ERR_TIMEOUT : ESP_OK;
 }
 
 /* ESPNetLink extension (imu_manager_wom.c): the WoM deep-sleep arm needs

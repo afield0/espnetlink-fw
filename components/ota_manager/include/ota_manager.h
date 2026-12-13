@@ -44,6 +44,7 @@
  * firmware update is a different thing (`obd_chip_firmware_update`).
  */
 #pragma once
+#include <stdbool.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -155,6 +156,10 @@ esp_err_t ota_manager_pipe_write(const uint8_t *data, size_t len,
                                  uint32_t wait_ms);
 esp_err_t ota_manager_pipe_end(uint32_t wait_ms);
 esp_err_t ota_manager_pipe_abort(void);
+
+/* Nonblocking shutdown barrier. Release on abort from the owning task. */
+bool ota_manager_reserve_sleep(void);
+void ota_manager_cancel_sleep(void);
 
 #ifdef __cplusplus
 }

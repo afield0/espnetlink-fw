@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -37,6 +38,10 @@ typedef struct
 } cfg_key_t;
 
 const cfg_key_t *main_cfg_keys(size_t *count);
+
+void main_tracking_sleep(unsigned deadline_s, uint8_t threshold);
+int main_sleep_command(int argc, char **argv);
+int main_wake_command(int argc, char **argv);
 
 /* "system" settings descriptor (device_name, status_led). */
 esp_err_t main_register_settings(void);

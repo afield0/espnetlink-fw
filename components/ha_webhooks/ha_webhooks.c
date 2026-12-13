@@ -5,6 +5,7 @@
  *        and store through hw_config_store. See ha_webhooks.h.
  */
 #include "ha_webhooks.h"
+#include "tracking.h"
 
 #include <string.h>
 #include <time.h>
@@ -219,7 +220,8 @@ esp_err_t ha_webhooks_init(void)
     strlcpy(s_stats.status, "disabled", sizeof(s_stats.status));
 
     log_manager_register(&LOG_DESC);
-    return hw_settings_register();
+    esp_err_t err = hw_settings_register();
+    return err == ESP_OK ? tracking_register() : err;
 }
 
 esp_err_t ha_webhooks_start(void)

@@ -17,11 +17,21 @@
  */
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Exclude in-flight POSTs while the console or tracker shuts down LTE. */
+bool ha_webhooks_reserve_sleep(void);
+void ha_webhooks_cancel_sleep(void);
+
+/** Sleep until the monotonic deadline, optionally arming the IMU (raw steps). */
+typedef void (*ha_sleep_fn)(unsigned deadline_s, uint8_t threshold);
+void ha_webhooks_set_sleep_handler(ha_sleep_fn handler);
 
 /** Register the settings + log descriptors. No hardware, no network. */
 esp_err_t ha_webhooks_init(void);

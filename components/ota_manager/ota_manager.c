@@ -413,3 +413,19 @@ esp_err_t ota_manager_pipe_abort(void)
 {
     return ota_pipe_abort();
 }
+
+bool ota_manager_reserve_sleep(void)
+{
+    if (!s_lock || xSemaphoreTake(s_lock, 0) != pdTRUE) return false;
+    if (s_session.state == OTA_MANAGER_RECEIVING || s_session.state == OTA_MANAGER_READY)
+    {
+        xSemaphoreGive(s_lock);
+        return false;
+    }
+    return true;
+}
+
+void ota_manager_cancel_sleep(void)
+{
+    xSemaphoreGive(s_lock);
+}
