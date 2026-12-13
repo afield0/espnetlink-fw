@@ -132,10 +132,10 @@ static void lte_save_config(const lte_upstream_pppos_config_t *cfg)
 }
 
 /* -----------------------------------------------------------------------
- * lte_inner_stop – tears down DCE / netif / event-group.
+ * teardown_session – tears down DCE / netif / event-group.
  * Does NOT touch s_supervisor_task / s_supervisor_running.
  * ----------------------------------------------------------------------- */
-void lte_inner_stop(void)
+static void teardown_session(bool rebooting)
 {
     s_enable_usb_share = false;
 
@@ -160,6 +160,21 @@ void lte_inner_stop(void)
          * this waits for as long as it takes; every holder is bounded. */
         bool locked = lte_dce_lock(UINT32_MAX);
 
+        /* Destroying the DCE alone does not close the BG95's virtual
+         * terminals. Let esp_modem stop PPP and acknowledge the CMUX
+         * disconnects while the UART and network interface still exist. */
+        if (rebooting && locked && esp_modem_get_mode(s_dce) == ESP_MODEM_MODE_CMUX)
+        {
+            esp_err_t err = esp_modem_set_mode(s_dce, ESP_MODEM_MODE_COMMAND);
+            if (err != ESP_OK)
+            {
+                ESP_LOGW(TAG, "CMUX close before reboot failed: %s", esp_err_to_name(err));
+            }
+            else
+            {
+                ESP_LOGI(TAG, "CMUX closed before reboot");
+            }
+        }
         esp_modem_destroy(s_dce);
         s_dce = NULL;
 
@@ -185,6 +200,11 @@ void lte_inner_stop(void)
     portENTER_CRITICAL(&s_status_mux);
     s_status = (lte_status_t){0};
     portEXIT_CRITICAL(&s_status_mux);
+}
+
+void lte_inner_stop(void)
+{
+    teardown_session(false);
 }
 
 /* -----------------------------------------------------------------------
@@ -546,9 +566,10 @@ esp_err_t lte_upstream_pppos_wait_for_ip(uint32_t timeout_ms)
 #endif
 }
 
-esp_err_t lte_upstream_pppos_stop(void)
+static esp_err_t stop_lte(bool rebooting)
 {
 #if !CONFIG_PPP_SUPPORT
+    (void)rebooting;
     return ESP_ERR_NOT_SUPPORTED;
 #else
     s_stop_requested = true;
@@ -575,10 +596,20 @@ esp_err_t lte_upstream_pppos_stop(void)
         s_supervisor_task = NULL;
     }
 
-    lte_inner_stop();
+    teardown_session(rebooting);
     s_stop_requested = false;
     return ESP_OK;
 #endif
+}
+
+esp_err_t lte_upstream_pppos_stop(void)
+{
+    return stop_lte(false);
+}
+
+esp_err_t lte_upstream_pppos_stop_for_reboot(void)
+{
+    return stop_lte(true);
 }
 
 esp_err_t lte_upstream_pppos_get_status(lte_status_t *out)
