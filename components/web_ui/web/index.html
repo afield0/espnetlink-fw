@@ -941,8 +941,10 @@ PAGES.settings=async(view)=>{
     }});
     function labels(){
       const names={
-        enabled:"Vehicle tracking",automatic_sleep:"Automatic deep sleep",
+        enabled:"Vehicle tracking",remote_public_key:"HA public key (optional, enables signed tracking updates)",automatic_sleep:"Automatic deep sleep",
         stationary_minutes:"Stationary before parking (min)",parked_minutes:"Parked check-in (min)",
+        offline_minutes:"Extra time for GPS or delivery while parked (min)",
+        first_retry_minutes:"First offline retry (min)",max_retry_minutes:"Maximum offline retry (min)",
         wake_on_bump:"Wake on bump",bump_mg:"Bump threshold (mg)",
         immediate_bump_report:"Report immediately on bump",speed_units:"Speed units",
         moving_seconds:"Moving interval (s)",medium_speed:"Medium speed ("+values.speed_units+")",
@@ -972,7 +974,7 @@ PAGES.settings=async(view)=>{
       live.textContent=detail.join(" · ");
     };
     wrap.append(card("Vehicle Tracking","activity",...rows,
-      note("","Uses the enabled Home Assistant webhook and overrides its interval. Sleep disconnects USB. A parked check-in needs a fresh GPS fix and successful delivery before returning to sleep."),
+      note("","Uses the enabled Home Assistant webhook and overrides its interval. Sleep disconnects USB. After the extra parked time, sleep even without GPS or delivery. Retry delays double up to the maximum."),
       live,hold));
     await refresh();
     if(!values.enabled)return null;

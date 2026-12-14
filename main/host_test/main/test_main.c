@@ -223,11 +223,13 @@ static void test_names(void)
 }
 
 void run_tracking_tests(void);
+void run_remote_tests(void);
 
 void app_main(void)
 {
     UNITY_BEGIN();
     run_tracking_tests();
+    run_remote_tests();
     RUN_TEST(test_lte_fold_disabled_wins);
     RUN_TEST(test_lte_fold_stages);
     RUN_TEST(test_lte_fold_sim_fault);

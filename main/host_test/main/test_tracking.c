@@ -1,8 +1,10 @@
 #include "tracking_policy.h"
+#include "trail_policy.h"
 #include "unity.h"
 
 static const track_config_t cfg = {
     .enabled = true, .deep_sleep = true, .bump = true, .immediate = true,
+    .budget_s = 120, .retry_s = 900, .retry_cap_s = 7200,
     .quiet_s = 600, .parked_s = 1800, .moving_s = 60, .medium_s = 30,
     .high_s = 15, .medium_mph = 15, .high_mph = 45,
 };
@@ -126,8 +128,56 @@ static void test_parked_heartbeat_without_sleep(void)
     TEST_ASSERT_TRUE(track_tick(&s, &awake, 2402, false, true, 2402000, 0));
 }
 
+static void test_sleep_budget(void)
+{
+    track_policy_t s;
+    track_init(&s, &cfg, TRACK_TIMER, 0);
+    track_tick(&s, &cfg, 124, false, false, 0, 0);
+    TEST_ASSERT_FALSE(track_timeout(&s, &cfg, 124, false));
+    TEST_ASSERT_TRUE(track_timeout(&s, &cfg, 125, false)); // no modem or GPS
+    TEST_ASSERT_FALSE(track_timeout(&s, &cfg, 125, true));
+    track_config_t awake = cfg;
+    awake.deep_sleep = false;
+    TEST_ASSERT_FALSE(track_timeout(&s, &awake, 125, false));
+    track_result(&s, 125, false, true);
+    TEST_ASSERT_TRUE(track_timeout(&s, &cfg, 126, false));
+    TEST_ASSERT_TRUE(track_tick(&s, &cfg, 127, true, false, 0, 0));
+    TEST_ASSERT_FALSE(track_timeout(&s, &cfg, 127, false));
+    track_tick(&s, &cfg, 847, false, true, 2000, 50);
+    TEST_ASSERT_FALSE(track_timeout(&s, &cfg, 847, false)); // first fast sample
+    track_tick(&s, &cfg, 848, false, true, 3000, 50);
+    TEST_ASSERT_FALSE(track_timeout(&s, &cfg, 848, false));
+    unsigned expected[] = {900,1800,3600,7200,7200};
+    for (unsigned i = 0; i < 5; ++i) TEST_ASSERT_EQUAL(expected[i], track_retry(&cfg, i));
+    awake.retry_cap_s = 2100;
+    TEST_ASSERT_EQUAL(2100, track_retry(&awake, 3));
+    awake.retry_cap_s = 300;
+    TEST_ASSERT_FALSE(track_valid(&awake));
+}
+
+static void test_offline_history(void)
+{
+    struct tm utc = {.tm_year = 124, .tm_mon = 1, .tm_mday = 29};
+    TEST_ASSERT_EQUAL_UINT32(1709164800, trail_utc(&utc));
+    utc.tm_year = 125;
+    TEST_ASSERT_EQUAL(0, trail_utc(&utc));
+    trail_t history = {0};
+    for (unsigned i = 1; i <= 40; i++)
+        trail_append(&history, (trail_fix_t){i * 60, -1, 2}, false);
+    TEST_ASSERT_EQUAL(TRAIL_SIZE, history.count);
+    TEST_ASSERT_EQUAL(540, history.points[0].utc);
+    trail_append(&history, (trail_fix_t){2401, 4, 5}, false);
+    TEST_ASSERT_EQUAL(2400, history.points[TRAIL_SIZE-1].utc);
+    trail_append(&history, (trail_fix_t){2401, 4, 5}, true);
+    TEST_ASSERT_EQUAL(2401, history.points[TRAIL_SIZE-1].utc);
+    trail_append(&history, (trail_fix_t){2401, 4, 5}, true);
+    TEST_ASSERT_EQUAL(600, history.points[0].utc);
+}
+
 void run_tracking_tests(void)
 {
+    RUN_TEST(test_sleep_budget);
+    RUN_TEST(test_offline_history);
     RUN_TEST(test_parked_heartbeat_without_sleep);
     RUN_TEST(test_wake_and_thresholds);
     RUN_TEST(test_bump_before_fix);
